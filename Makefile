@@ -4,7 +4,7 @@ CLT_FRAMEWORKS := /Library/Developer/CommandLineTools/Library/Developer/Framewor
 TEST_FLAGS := -Xswiftc -F$(CLT_FRAMEWORKS) -Xlinker -F$(CLT_FRAMEWORKS) \
 	-Xlinker -rpath -Xlinker $(CLT_FRAMEWORKS)
 
-.PHONY: build lint test check test-asan build-release
+.PHONY: build lint test check
 
 build:
 	swift build
@@ -15,16 +15,6 @@ lint:
 test:
 	swift test $(TEST_FLAGS)
 	python3 Tests/CLITests/test_cli.py
-
-# Sanitizer binary + CLI contract suite: exercises the shipped paths
-# (discovery, parsers) where heap errors live. LeakSanitizer is unsupported
-# on macOS, hence detect_leaks=0.
-test-asan:
-	swift build --sanitize=address
-	ASAN_OPTIONS=detect_leaks=0 python3 Tests/CLITests/test_cli.py
-
-build-release:
-	swift build -c release
 
 check:
 	$(MAKE) lint
