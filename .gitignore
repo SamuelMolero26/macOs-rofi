@@ -2,3 +2,6 @@
 .swiftpm/
 .DS_Store
 __pycache__/
+
+# Local-only documentation (ADRs/diagrams kept on disk, not in git)
+docs/
