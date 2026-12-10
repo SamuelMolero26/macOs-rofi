@@ -82,15 +82,17 @@ func forwardToResident(_ argv: [[UInt8]]) -> Int32? {
                 close(connection)
                 continue
             }
-            // ponytail: a -show while a panel is open exits 1, the way a
-            // second upstream rofi gives up; it does not queue.
             let busy = serving.withLock { busy in
                 defer { busy = true }
                 return busy
             }
+            // A -show while a panel is open closes it, as Esc would, so the
+            // same hotkey toggles rofi; the request itself exits 1, the way a
+            // second upstream rofi gives up.
             guard !busy else {
                 _ = writeAll(connection, [1])
                 close(connection)
+                DispatchQueue.main.async { MainActor.assumeIsolated { cancelResidentPanel() } }
                 continue
             }
             DispatchQueue.main.async {
