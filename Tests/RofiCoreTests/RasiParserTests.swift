@@ -214,6 +214,27 @@ import Testing
         }
     }
 
+    // Fase 1 (Bombadil-style): generated rasi-ish text must resolve or fail
+    // with the typed RasiFailure — never crash, hang, or throw anything else.
+    // Fixed seed, so the corpus is identical on every run.
+    @Test func generatedTextOnlySucceedsOrFailsTyped() {
+        var rng = SeededRandom(seed: 0xB0BA)
+        let tokens = [
+            "window", "*", "{", "}", ":", ";", "width", "10px", "#123456", "\"x\"",
+            "/*", "*/", "@import", "\n", " ", "é", ")", "[", "]", "red", "@missing",
+        ]
+        for _ in 0..<300 {
+            let text = (0..<rng.int(in: 0...40)).map { _ in rng.choice(tokens) }.joined(separator: " ")
+            do {
+                _ = try RasiResolver().resolve(RasiSource(identity: "generated.rasi", text: text))
+            } catch is RasiFailure {
+                // Expected path for malformed generated input.
+            } catch {
+                Issue.record("generated text threw a non-RasiFailure: \(error)\ninput: \(text)")
+            }
+        }
+    }
+
     @Test func invalidUTF8HasTypedDiagnostic() {
         do {
             _ = try RasiSource(identity: "invalid.rasi", bytes: [0xFF])

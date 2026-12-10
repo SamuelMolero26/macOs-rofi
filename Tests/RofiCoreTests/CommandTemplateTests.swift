@@ -82,4 +82,34 @@ import Testing
     @Test func optionalGroupWithOnlyMissingKeysVanishesEntirely() throws {
         #expect(try parseCommandTemplate("x [-t {title}] y", values: [:]) == ["x", "y"])
     }
+
+    // Fase 1 (Bombadil-style): generated templates either split into argv
+    // with no placeholder left behind, or fail with CommandTemplateError —
+    // never any other error and never a trap. Fixed seed.
+    @Test func generatedTemplatesSucceedCleanlyOrFailTyped() {
+        var rng = SeededRandom(seed: 0x7E57)
+        let fragments = [
+            "echo", "{cmd}", "[", "]", "\"", "'", "{v}", "{missing}", "a b", "$HOME",
+            "-p", "{port}", "[-t {cmd}]", "x",
+        ]
+        let valueSets: [[String: String]] = [
+            ["cmd": "ls -la", "v": "x y", "port": "22"],
+            [:],
+            ["cmd": "", "v": ""],
+        ]
+        for _ in 0..<200 {
+            let template = (0..<rng.int(in: 1...6)).map { _ in rng.choice(fragments) }
+                .joined(separator: " ")
+            do {
+                let argv = try parseCommandTemplate(template, values: rng.choice(valueSets))
+                for placeholder in ["{cmd}", "{v}", "{port}", "{missing}"] {
+                    #expect(!argv.contains(placeholder))
+                }
+            } catch is CommandTemplateError {
+                // Expected path (e.g. an unterminated quote).
+            } catch {
+                Issue.record("generated template threw a non-CommandTemplateError: \(error)\ntemplate: \(template)")
+            }
+        }
+    }
 }

@@ -559,4 +559,105 @@ private final class CompleteMode: Mode {
         #expect(s.query == "a")
         #expect(s.selectedVisibleIndex == 1)
     }
+
+    // Fase 2 (Bombadil-style): seeded random action sequences over modes
+    // whose answers, rewrites and rows also mutate between steps. After
+    // every action: current index and selection stay valid, matches stay
+    // unique source rows of the current mode, the row handed to the mode
+    // is the highlighted one (nil for custom input/cancel), and a closed
+    // switcher stays closed. Fixed seed -> identical sequence every run.
+    @Test func generatedActionSequencesKeepSwitcherInvariants() {
+        var rng = SeededRandom(seed: 0x5EED)
+        let answers: [ModeResult] = [
+            .reload, .next, .previous, .reset, .switchTo(0), .switchTo(2), .switchTo(9), .switchTo(-1),
+        ]
+        let rewrites: [String??] = [.none, .some(nil), .some("ap"), .some("")]
+        let queries = ["", "a", "ap", "zz", "B", "an", "é", "-x"]
+
+        func checkInvariants(_ s: ModeSwitcher, _ step: Int) {
+            let context = "episode step \(step)"
+            #expect(s.modes.indices.contains(s.currentIndex), context)
+            if let selected = s.selectedVisibleIndex {
+                #expect(s.matches.indices.contains(selected), context)
+            }
+            if s.matches.isEmpty {
+                #expect(s.selectedVisibleIndex == nil, context)
+            }
+            let sourceIndexes = s.matches.map(\.sourceIndex)
+            #expect(Set(sourceIndexes).count == sourceIndexes.count, context)
+            #expect(s.matches.allSatisfy { s.current.rows.indices.contains($0.sourceIndex) }, context)
+            #expect(s.matches.allSatisfy { s.current.rows[$0.sourceIndex] == $0.row }, context)
+        }
+
+        for episode in 0..<12 {
+            let fakes = [
+                FakeMode("a", ["apple", "Banana", "cherry"]),
+                FakeMode("b", ["band", "bee"]),
+                FakeMode("c", []),
+            ]
+            var s = ModeSwitcher(modes: fakes, sort: episode % 3 == 0)
+            checkInvariants(s, -1)
+
+            for step in 0..<120 {
+                if let fake = s.current as? FakeMode {
+                    if step == 60 {
+                        fake.answer = .exit
+                    } else if rng.chance(30) {
+                        fake.answer = rng.choice(answers)
+                        fake.rewrite = rng.choice(rewrites)
+                    }
+                }
+                if rng.chance(10) {
+                    rng.choice(fakes).rows.append(Row(parsing: "extra\(episode)-\(step)"))
+                }
+                let highlighted = s.selectedVisibleIndex.map { s.matches[$0].sourceIndex }
+                switch rng.int(in: 0...9) {
+                case 0:
+                    s.updateQuery(rng.choice(queries))
+                case 1:
+                    s.moveSelection(by: rng.int(in: -4...4))
+                case 2:
+                    s.selectVisibleIndex(rng.chance(25) ? nil : rng.int(in: -1...5))
+                case 3:
+                    s.next()
+                case 4:
+                    s.previous()
+                case 5:
+                    s.switchTo(rng.int(in: -3...6))
+                case 6, 7, 8:
+                    let fake = s.current as? FakeMode
+                    let callsBefore = fake?.calls.count ?? 0
+                    switch rng.int(in: 0...2) {
+                    case 0:
+                        s.accept(alt: false)
+                    case 1:
+                        s.accept(alt: true)
+                    default:
+                        s.cancel()
+                    }
+                    if let fake, fake.calls.count > callsBefore {
+                        let call = fake.calls[callsBefore]
+                        let isCustomOrCancel = call.action == .customInput || call.action == .cancel
+                        #expect(isCustomOrCancel || call.selectedRow == highlighted, "step \(step)")
+                        if isCustomOrCancel {
+                            #expect(call.selectedRow == nil, "step \(step)")
+                        }
+                    }
+                default:
+                    s.perform(key: rng.choice([KeyAction.modeComplete, .deleteEntry, .customKey(2), .acceptCustom]))
+                }
+                checkInvariants(s, step)
+                if !s.isOpen {
+                    func snapshot(_ s: ModeSwitcher) -> (Int, String, Int?, [Int]) {
+                        (s.currentIndex, s.query, s.selectedVisibleIndex, s.matches.map(\.sourceIndex))
+                    }
+                    let frozen = snapshot(s)
+                    #expect(s.perform(.cancel) == false, "step \(step)")
+                    #expect(s.accept() == false, "step \(step)")
+                    #expect(snapshot(s) == frozen, "step \(step)")
+                    break
+                }
+            }
+        }
+    }
 }

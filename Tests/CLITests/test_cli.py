@@ -1,5 +1,6 @@
 import os
 import pty
+import random
 import socket
 import subprocess
 import tempfile
@@ -24,6 +25,23 @@ def resident_request(argv, cwd, environment, identity):
     return len(payload).to_bytes(4, "big"), payload
 
 
+def hermetic_env(home):
+    """Fake HOME/XDG tree so a CLI test never reads the developer's real
+    config, themes or history. Other variables (PATH, ROFI_RESIDENT_SOCKET)
+    pass through from the test process environment."""
+    environment = os.environ.copy()
+    home = str(home)
+    environment.update(
+        {
+            "HOME": home,
+            "XDG_CONFIG_HOME": os.path.join(home, "config"),
+            "XDG_DATA_HOME": os.path.join(home, "data"),
+            "XDG_CACHE_HOME": os.path.join(home, "cache"),
+        }
+    )
+    return environment
+
+
 class CLIContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -32,13 +50,17 @@ class CLIContractTests(unittest.TestCase):
         # Keep -show in-process unless a test starts its own server.
         os.environ["ROFI_RESIDENT_SOCKET"] = "/nonexistent/rofi.sock"
 
-    def run_rofi(self, argv0, *arguments, input=b""):
+    def run_rofi(self, argv0, *arguments, input=b"", env=None):
+        if env is None:
+            with tempfile.TemporaryDirectory() as home:
+                return self.run_rofi(argv0, *arguments, input=input, env=hermetic_env(home))
         return subprocess.run(
             [argv0, *arguments],
             executable=ROFI,
             input=input,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            env=env,
             check=False,
         )
 
@@ -87,24 +109,26 @@ class CLIContractTests(unittest.TestCase):
                 self.assertEqual(result.stderr, b"")
 
     def test_error_dialog(self):
-        process = subprocess.Popen(
-            ["rofi", "-e", "early dialog", "-config", "/does/not/exist"],
-            executable=ROFI,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        try:
-            with self.assertRaises(subprocess.TimeoutExpired):
-                process.communicate(timeout=1)
-            self.assertIsNone(process.poll())
-        finally:
-            process.terminate()
+        with tempfile.TemporaryDirectory() as home:
+            process = subprocess.Popen(
+                ["rofi", "-e", "early dialog", "-config", "/does/not/exist"],
+                executable=ROFI,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=hermetic_env(home),
+            )
             try:
-                stdout, stderr = process.communicate(timeout=2)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                stdout, stderr = process.communicate(timeout=2)
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    process.communicate(timeout=1)
+                self.assertIsNone(process.poll())
+            finally:
+                process.terminate()
+                try:
+                    stdout, stderr = process.communicate(timeout=2)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    stdout, stderr = process.communicate(timeout=2)
 
         self.assertEqual(stdout, b"")
         self.assertEqual(stderr, b"")
@@ -247,14 +271,16 @@ class CLIContractTests(unittest.TestCase):
 
         controller, terminal = pty.openpty()
         try:
-            result = subprocess.run(
-                ["rofi", "-show", spec],
-                executable=ROFI,
-                stdin=subprocess.DEVNULL,
-                stdout=terminal,
-                stderr=subprocess.PIPE,
-                check=False,
-            )
+            with tempfile.TemporaryDirectory() as home:
+                result = subprocess.run(
+                    ["rofi", "-show", spec],
+                    executable=ROFI,
+                    stdin=subprocess.DEVNULL,
+                    stdout=terminal,
+                    stderr=subprocess.PIPE,
+                    env=hermetic_env(home),
+                    check=False,
+                )
         finally:
             os.close(terminal)
             os.close(controller)
@@ -544,6 +570,44 @@ class CLIContractTests(unittest.TestCase):
 
             self.assertEqual(ask(show, [home], identity=b"other@0"), (b"", b""))
             self.assertIsNone(server.poll())
+
+    # Phase 0 (Bombadil-style): generated argv/stdin combinations must never
+    # crash the binary. The seed is fixed by default so PR runs stay
+    # deterministic; override ROFI_TEST_SEED for exploratory runs. Only
+    # options that exit without showing a panel are generated. Allowed exit
+    # codes are the upstream contract: 0 ok, 1 runtime failure, 65
+    # EX_DATAERR, and 10-28 for kb-custom-N.
+    def test_generated_argv_and_stdin_never_crash(self):
+        seed = int(os.environ.get("ROFI_TEST_SEED", "20261209"))
+        rng = random.Random(seed)
+        allowed = {0, 1, 65} | set(range(10, 29))
+        bases = [
+            (),
+            ("-help",),
+            ("-version",),
+            ("-modes", "run,drun"),
+            ("-modes", "nope"),
+            ("-dump-config", "-no-config"),
+            ("-show", "nope"),
+            ("-show", "windowcd"),
+            ("-show", "b:/nonexistent/script"),
+            ("-dmenu", "-dump"),
+            ("-dmenu", "-dump", "-matching", "bogus"),
+            ("-dmenu", "-dump", "-kb-custom-1", "Alt+Return"),
+            ("-dmenu", "-dump", "-kb-custom-1", "Alt+bogus"),
+        ]
+        words = [b"alpha", b"beta gamma", b"", b"\xff", b"z" * 40, b"no trailing newline"]
+        for iteration in range(120):
+            arguments = list(rng.choice(bases))
+            if rng.random() < 0.5:
+                arguments += ["-matching", rng.choice(["normal", "fuzzy", "glob", "regex", "bogus"])]
+            if "-dmenu" in arguments and rng.random() < 0.3:
+                arguments += ["-sep", rng.choice([":", "|", "\n"])]
+            stdin = b"\n".join(rng.choice(words) for _ in range(rng.randrange(5)))
+            with self.subTest(iteration=iteration, seed=seed, arguments=arguments):
+                result = self.run_rofi("rofi", *arguments, input=stdin)
+                self.assertGreaterEqual(result.returncode, 0)
+                self.assertIn(result.returncode, allowed)
 
 
 if __name__ == "__main__":
