@@ -48,9 +48,12 @@ func forwardToResident(_ argv: [[UInt8]]) -> Int32? {
         identity: residentIdentity(), directory: directory ?? [], argv: argv, environment: environmentEntries()
     ).payload
     let length = withUnsafeBytes(of: UInt32(payload.count).bigEndian, Array.init)
-    guard sendDescriptors(connection, length, [STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO]),
-        writeAll(connection, payload), let reply = readExactly(connection, 1)
-    else { return nil }
+    // Writes fail only once the server hung up, and a busy server answers
+    // before reading the request, so its answer is read even then.
+    if sendDescriptors(connection, length, [STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO]) {
+        _ = writeAll(connection, payload)
+    }
+    guard let reply = readExactly(connection, 1) else { return nil }
     return Int32(reply[0])
 }
 
