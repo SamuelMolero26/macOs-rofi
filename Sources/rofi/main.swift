@@ -106,10 +106,19 @@ func reportWarnings(_ warnings: [RasiDiagnostic]) {
     let path = ProcessInfo.processInfo.environment["PATH"]
     let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
     // get_apps reads $PATH when the mode is built (source/modes/run.c:251, 273).
-    let scanPath: @Sendable () -> [String]? = { discoverExecutables(path: path, home: home, list: listDirectoryOnDisk) }
+    let readPath: @Sendable () -> [String]? = { discoverExecutables(path: path, home: home, list: listDirectoryOnDisk) }
+    let readApplications: @Sendable () -> [ApplicationRecord] = { NativeApplicationCatalog().applications() }
+    var scanPath = readPath
+    var scanApplications = readApplications
+    // A resident server reuses both until their directories change (ADR 0003 §7).
+    if let cache = residentDiscovery {
+        let directories = executableDirectories(path: path, home: home)
+        let roots = NativeApplicationCatalog().rootPaths
+        scanPath = { cache.value("run\0\(home)\0\(path ?? "")", watching: directories, read: readPath) }
+        scanApplications = { cache.value("drun", watching: roots, read: readApplications) }
+    }
     let applications =
-        specs.contains { if case .drun = $0 { true } else { false } }
-        ? prefetched { NativeApplicationCatalog().applications() } : { [] }
+        specs.contains { if case .drun = $0 { true } else { false } } ? prefetched(scanApplications) : { [] }
     let executables = specs.contains { if case .run = $0 { true } else { false } } ? prefetched(scanPath) : scanPath
     prepareApplication()
     let applicationCatalog = NativeApplicationCatalog()
