@@ -1,3 +1,4 @@
+import CoreServices
 import Foundation
 import RofiAppKit
 import RofiCore
@@ -67,6 +68,7 @@ func forwardToResident(_ argv: [[UInt8]]) -> Int32? {
     let ownStdio = [STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO].map { dup($0) }
     let serving = OSAllocatedUnfairLock(initialState: false)
     startResidentApplication()
+    residentDiscovery = DiscoveryCache(watch: watchWithFSEvents)
     Thread.detachNewThread {
         while true {
             let connection = accept(listener, nil, nil)
@@ -107,6 +109,46 @@ func forwardToResident(_ argv: [[UInt8]]) -> Int32? {
 }
 
 @MainActor private var pendingConnections: [Int32] = []
+
+/// Discovery kept between shows; nil outside a resident server.
+@MainActor var residentDiscovery: DiscoveryCache?
+
+/// FSEvents over `directories` and everything below them. `changed` runs on
+/// a private queue. A watch that cannot start reports a change at once, so
+/// nothing is kept unwatched.
+@Sendable func watchWithFSEvents(_ directories: [String], _ changed: @escaping @Sendable () -> Void)
+    -> @Sendable () -> Void
+{
+    final class Handler {
+        let changed: @Sendable () -> Void
+        init(_ changed: @escaping @Sendable () -> Void) { self.changed = changed }
+    }
+    var context = FSEventStreamContext(
+        version: 0, info: Unmanaged.passRetained(Handler(changed)).toOpaque(), retain: nil,
+        release: { Unmanaged<Handler>.fromOpaque($0!).release() }, copyDescription: nil)
+    let callback: FSEventStreamCallback = { _, info, _, _, _, _ in
+        Unmanaged<Handler>.fromOpaque(info!).takeUnretainedValue().changed()
+    }
+    guard
+        let stream = FSEventStreamCreate(
+            nil, callback, &context, directories as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.1,
+            FSEventStreamCreateFlags(kFSEventStreamCreateFlagNone))
+    else {
+        changed()
+        return {}
+    }
+    let queue = DispatchQueue(label: "rofi.discovery-watch")
+    FSEventStreamSetDispatchQueue(stream, queue)
+    FSEventStreamStart(stream)
+    nonisolated(unsafe) let started = stream
+    return {
+        queue.async {
+            FSEventStreamStop(started)
+            FSEventStreamInvalidate(started)
+            FSEventStreamRelease(started)
+        }
+    }
+}
 
 @MainActor private func serve(_ connection: Int32, identity: [UInt8], ownStdio: [Int32]) {
     guard let (header, stdio) = receiveDescriptors(connection, count: 3) else { return }

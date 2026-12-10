@@ -127,7 +127,12 @@ socket to speed up scripts, where nobody waits on start-up.
    launchd starts a fresh one.
 6. **Permissions.** Window mode asks for Accessibility from the server
    binary. After an unsigned rebuild the user approves the prompt again.
-7. **Freshness.** Discovery still runs on every show. Caching it behind
-   FSEvents is the next step: on 2026-12-09 a warm debug-build show spent
-   ~13ms on the handoff, ~70ms on discovery and ~35ms building and presenting
-   the panel. The first show after a start pays ~95ms for the cold panel.
+7. **Freshness.** The server keeps drun's application list and run's `$PATH`
+   names between shows (`DiscoveryCache`). Each entry watches the directories
+   it was read from (the application roots, the `$PATH` directories) with
+   FSEvents, recursively, and is dropped on any change below them; the next
+   show reads again. The watch starts before the read, so a change during
+   the read is not kept. Measured on 2026-12-09 with a debug build, a warm
+   `-show drun` built its modes in ~19ms instead of ~85ms, and put the panel up
+   ~55ms after the client started instead of ~120ms. The first show after a
+   start still pays ~95ms for the cold panel.
