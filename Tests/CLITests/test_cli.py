@@ -496,6 +496,20 @@ class CLIContractTests(unittest.TestCase):
             self.assertIn(b"PROBE=x", fields[3 + argc :])
             self.assertEqual((client.returncode, stdout), (7, b"via server\n"))
 
+            # A busy server answers before reading the request and hangs up.
+            # Its answer still counts, even though the client's writes fail:
+            # a megabyte of environment cannot fit the socket buffer.
+            client = subprocess.Popen(
+                [b"rofi", b"-show", b"\xff"], executable=ROFI, cwd=directory,
+                env={**environment, "PROBE": "x" * 1_000_000},
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            connection, _ = server.accept()
+            connection.send(bytes([1]))
+            connection.close()
+            stdout, _ = client.communicate(timeout=10)
+            self.assertEqual((client.returncode, stdout), (1, b""))
+
     # ADR 0003: the server runs -show as its client: the client's cwd and
     # environment pick the configuration, and diagnostics reach its stderr. A
     # request from another build is refused without a reply.

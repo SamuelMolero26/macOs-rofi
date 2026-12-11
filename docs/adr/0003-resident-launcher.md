@@ -106,7 +106,8 @@ socket to speed up scripts, where nobody waits on start-up.
 1. **Server.** `rofi -resident` listens on `rofi.sock` in the per-user
    temporary directory (`ROFI_RESIDENT_SOCKET` overrides it) and serves one
    `-show` at a time. It refuses peers of another uid. A `-show` while a panel
-   is open exits 1. Its panels are `.nonactivatingPanel`, so the launching
+   is open cancels that panel, as Esc does, and exits 1, so the same hotkey
+   toggles rofi. Its panels are `.nonactivatingPanel`, so the launching
    app stays frontmost. Homebrew runs it as a service (`brew services start
    rofi`).
 2. **Client.** Every `-show` that is not `-dmenu` or `-dump-config` connects

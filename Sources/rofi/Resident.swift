@@ -48,9 +48,12 @@ func forwardToResident(_ argv: [[UInt8]]) -> Int32? {
         identity: residentIdentity(), directory: directory ?? [], argv: argv, environment: environmentEntries()
     ).payload
     let length = withUnsafeBytes(of: UInt32(payload.count).bigEndian, Array.init)
-    guard sendDescriptors(connection, length, [STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO]),
-        writeAll(connection, payload), let reply = readExactly(connection, 1)
-    else { return nil }
+    // Writes fail only once the server hung up, and a busy server answers
+    // before reading the request, so its answer is read even then.
+    if sendDescriptors(connection, length, [STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO]) {
+        _ = writeAll(connection, payload)
+    }
+    guard let reply = readExactly(connection, 1) else { return nil }
     return Int32(reply[0])
 }
 
@@ -79,15 +82,17 @@ func forwardToResident(_ argv: [[UInt8]]) -> Int32? {
                 close(connection)
                 continue
             }
-            // ponytail: a -show while a panel is open exits 1, the way a
-            // second upstream rofi gives up; it does not queue.
             let busy = serving.withLock { busy in
                 defer { busy = true }
                 return busy
             }
+            // A -show while a panel is open closes it, as Esc would, so the
+            // same hotkey toggles rofi; the request itself exits 1, the way a
+            // second upstream rofi gives up.
             guard !busy else {
                 _ = writeAll(connection, [1])
                 close(connection)
+                DispatchQueue.main.async { MainActor.assumeIsolated { cancelResidentPanel() } }
                 continue
             }
             DispatchQueue.main.async {
