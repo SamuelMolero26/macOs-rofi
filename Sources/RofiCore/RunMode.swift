@@ -41,10 +41,7 @@ public func discoverExecutables(path: String?, home: String, list: DirectoryList
     // strtok skips empty components (291-292).
     for component in path.split(separator: ":") {
         let directory = String(component)
-        let expanded =
-            directory == "~" || directory.hasPrefix("~/")
-            ? home + directory.dropFirst() : expandPath(directory)
-        guard let entries = list(expanded) else { continue }
+        guard let entries = list(expandedPathDirectory(directory, home: home)) else { continue }
         let checksExecutable = directory.hasPrefix(home)
         for entry in entries {
             guard entry.kind != .other, !entry.name.hasPrefix(".") else { continue }
@@ -54,6 +51,15 @@ public func discoverExecutables(path: String?, home: String, list: DirectoryList
     }
     // sort_func is g_strcmp0, a byte comparison (166-183).
     return names.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+}
+
+/// The directories `discoverExecutables` lists for `path`.
+public func executableDirectories(path: String?, home: String) -> [String] {
+    (path ?? "").split(separator: ":").map { expandedPathDirectory(String($0), home: home) }
+}
+
+private func expandedPathDirectory(_ directory: String, home: String) -> String {
+    directory == "~" || directory.hasPrefix("~/") ? home + directory.dropFirst() : expandPath(directory)
 }
 
 /// The real `DirectoryLister`: `readdir`'s `d_type` for the type, as upstream

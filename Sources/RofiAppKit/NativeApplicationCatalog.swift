@@ -58,6 +58,9 @@ public final class NativeApplicationCatalog {
         self.workspace = workspace
     }
 
+    /// The directories `applications()` scans.
+    public var rootPaths: [String] { roots.map(\.path) }
+
     public func applications() -> [ApplicationRecord] {
         var applications: [ApplicationRecord] = []
         var seenPaths: Set<String> = []
