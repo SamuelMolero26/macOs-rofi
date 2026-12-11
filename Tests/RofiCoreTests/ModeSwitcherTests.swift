@@ -575,7 +575,7 @@ private final class CompleteMode: Mode {
         let queries = ["", "a", "ap", "zz", "B", "an", "é", "-x"]
 
         func checkInvariants(_ s: ModeSwitcher, _ step: Int) {
-            let context = "episode step \(step)"
+            let context: Comment = "episode step \(step)"
             #expect(s.modes.indices.contains(s.currentIndex), context)
             if let selected = s.selectedVisibleIndex {
                 #expect(s.matches.indices.contains(selected), context)
