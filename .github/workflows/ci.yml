@@ -8,12 +8,14 @@ on:
   schedule:
     - cron: "0 7 * * *"
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # Event in the key: a push to main must not cancel the nightly ASan run.
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -90,8 +92,8 @@ jobs:
       - name: Test
         run: make test
 
-  # Phase 0 of the Bombadil-style plan: sanitizer and optimized-build checks
-  # run after merge, nightly, and before a release — never on the PR path.
+  # Sanitizer and optimized-build checks run after merge, nightly, on demand,
+  # and before a release — never on the PR path.
   sanitize:
     name: CLI tests (AddressSanitizer)
     if: github.event_name != 'pull_request'
