@@ -15,6 +15,14 @@ class Rofi < Formula
     bin.install ".build/release/rofi"
   end
 
+  # ADR 0003: `brew services start rofi` keeps -show warm.
+  service do
+    run [opt_bin/"rofi", "-resident"]
+    keep_alive true
+    log_path var/"log/rofi-resident.log"
+    error_log_path var/"log/rofi-resident.log"
+  end
+
   test do
     assert_equal "b\n", pipe_output("#{bin}/rofi -dmenu -dump", "b\n")
     assert_equal "Version: #{version}\n", shell_output("#{bin}/rofi -version")

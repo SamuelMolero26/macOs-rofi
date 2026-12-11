@@ -28,6 +28,34 @@ import os
     _ = NSApplication.shared
 }
 
+/// Set in a resident server (ADR 0003): its panels take the keys without
+/// activating rofi, so the launching app stays frontmost.
+@MainActor private var residentPanels = false
+
+/// Readies AppKit for a resident server: no Dock icon, nonactivating panels.
+@MainActor public func startResidentApplication() {
+    NSApplication.shared.setActivationPolicy(.accessory)
+    residentPanels = true
+}
+
+/// Handles AppKit events between requests until `wakeResidentApplication`.
+@MainActor public func runResidentIdle() {
+    NSApplication.shared.run()
+}
+
+/// Ends `runResidentIdle`. `stop` takes effect after the next event, so this
+/// posts one.
+@MainActor public func wakeResidentApplication() {
+    let application = NSApplication.shared
+    application.stop(nil)
+    if let event = NSEvent.otherEvent(
+        with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+        subtype: 0, data1: 0, data2: 0)
+    {
+        application.postEvent(event, atStart: false)
+    }
+}
+
 /// Runs the panel until its model closes it.
 @MainActor func runPanel(
     model: any PanelModel,
@@ -37,6 +65,15 @@ import os
     streaming input: (open: @Sendable () -> Int32, separator: UInt8)?
 ) {
     let application = NSApplication.shared
+    if residentPanels {
+        let controller = PanelController(
+            model: model, style: style, keymap: keymap, placement: placement, input: input, nonactivating: true)
+        controller.present()
+        controller.startStreaming()
+        controller.focus()
+        withExtendedLifetime(controller) { application.run() }
+        return
+    }
     // Regular policy reliably registers this unbundled CLI for activation.
     application.setActivationPolicy(.regular)
 
@@ -148,7 +185,7 @@ import os
 
     init(
         model: any PanelModel, style: PanelStyle, keymap: Keymap, placement: PanelPlacement,
-        input: (open: @Sendable () -> Int32, separator: UInt8)?
+        input: (open: @Sendable () -> Int32, separator: UInt8)?, nonactivating: Bool = false
     ) {
         self.model = model
         self.style = style
@@ -172,7 +209,7 @@ import os
         }
         panel = DmenuPanel(
             contentRect: NSRect(origin: .zero, size: NSSize(width: metrics.width, height: Layout.panelHeight)),
-            styleMask: [.borderless],
+            styleMask: nonactivating ? [.borderless, .nonactivatingPanel] : [.borderless],
             backing: .buffered,
             defer: false
         )
