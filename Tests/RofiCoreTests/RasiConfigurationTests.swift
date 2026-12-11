@@ -52,7 +52,7 @@ import Testing
 
         #expect(
             loaded.resolution.color(selector: .window, property: .backgroundColor)
-                == .init(red: 1.0 / 255, green: 2.0 / 255, blue: 3.0 / 255))
+                == RasiColor(red: 1.0 / 255, green: 2.0 / 255, blue: 3.0 / 255))
         #expect(loaded.resolution.color(selector: .window, property: .textColor) == nil)
         #expect(
             loaded.resolution.value(selector: .window, property: .width) == .dimension(.init(value: 75, unit: .percent))

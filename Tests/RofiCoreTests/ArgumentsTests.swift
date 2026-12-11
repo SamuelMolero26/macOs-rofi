@@ -92,4 +92,32 @@ import Testing
     @Test func boolFlagWinsOverNoFlag() {
         #expect(Arguments(["rofi", "-no-tokenize", "-tokenize"]).bool("tokenize", default: false))
     }
+
+    // Fase 1 (Bombadil-style): generated argv (ASCII pool) must agree with an
+    // independent in-test reference for find_arg_str / strings, including
+    // argv[0] and trailing-flag edge cases. Fixed seed.
+    @Test func generatedArgvAgreesWithReferenceScan() {
+        var rng = SeededRandom(seed: 0xA262)
+        let pool = ["rofi", "-format", "s", "-i", "-theme-str", "x", "", "-FORMAT", "-sep", ":"]
+        func firstIndex(_ argv: [String], _ key: String) -> Int? {
+            argv.firstIndex { $0.lowercased() == key.lowercased() }
+        }
+        for _ in 0..<300 {
+            let argv = (0..<rng.int(in: 0...8)).map { _ in rng.choice(pool) }
+            let args = Arguments(argv)
+            for key in ["-format", "-theme-str", "-sep", "-absent"] {
+                let expected: String? =
+                    firstIndex(argv, key).flatMap { index in
+                        index > 0 && index < argv.count - 1 ? argv[index + 1] : nil
+                    }
+                #expect(args.string(key) == expected)
+                #expect(args.has(key) == (firstIndex(argv, key) != nil))
+                let expectedAll = argv.indices.compactMap { index -> String? in
+                    index > 0 && index < argv.count - 1 && argv[index].lowercased() == key.lowercased()
+                        ? argv[index + 1] : nil
+                }
+                #expect(args.strings(key) == expectedAll)
+            }
+        }
+    }
 }

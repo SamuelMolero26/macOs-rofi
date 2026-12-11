@@ -40,6 +40,16 @@ private final class CompleterTree: FileBrowserFileSystem {
         #expect(discover(nil, [:]) == nil)
     }
 
+    // Regression: reading d_name must not copy the 1024-byte tuple out of
+    // readdir's buffer (only d_namlen bytes are valid there); ASan caught
+    // the heap overread when a $PATH directory filled the buffer.
+    @Test func realListerReadsNamesWithinNamlen() {
+        let entries = listDirectoryOnDisk("/usr/bin")
+        #expect(entries != nil)
+        #expect(entries!.contains { $0.name == "env" })
+        #expect(listDirectoryOnDisk("/nonexistent/rofi-dir") == nil)
+    }
+
     // run.c:313-319: regular files, symlinks and unknown types count;
     // directories and dot files do not.
     @Test func skipsDirectoriesAndDotFiles_run_c_313() {

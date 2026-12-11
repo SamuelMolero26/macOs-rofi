@@ -167,4 +167,34 @@ import Testing
         #expect(!negated.matches(fields: ["firefox", "", "web"]))
         #expect(!negated.matches(fields: ["", "browser"]))
     }
+
+    // Fase 1 (Bombadil-style): for every method, a plain lowercase word
+    // matches itself and its negation does not; arbitrary generated
+    // patterns (invalid regexes included) never trap. Fixed seed.
+    @Test func generatedWordsMatchThemselvesAndNeverTrap() {
+        var rng = SeededRandom(seed: 0xC0DE)
+        let letters = Array("abcxyz")
+        let methods: [MatchingMethod] = [.normal, .regex, .glob, .fuzzy, .prefix]
+        for _ in 0..<200 {
+            let word = String((0..<rng.int(in: 1...6)).map { _ in rng.choice(letters) })
+            for method in methods {
+                var options = MatchOptions()
+                options.method = method
+                #expect(Matcher(query: word, options: options).matches(word))
+                #expect(!Matcher(query: "-" + word, options: options).matches(word))
+            }
+            #expect(Matcher(query: "", options: MatchOptions()).matches(word))
+        }
+
+        let fragments = ["(", "[", "*", "\\", "a", "?", "+", "{2}", "é", "-"]
+        for _ in 0..<200 {
+            let query = (0..<rng.int(in: 0...8)).map { _ in rng.choice(fragments) }.joined()
+            let text = String((0..<rng.int(in: 0...12)).map { _ in rng.choice(letters) })
+            for method in methods {
+                var options = MatchOptions()
+                options.method = method
+                _ = Matcher(query: query, options: options).matches(text)
+            }
+        }
+    }
 }

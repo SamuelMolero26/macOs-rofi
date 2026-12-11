@@ -149,8 +149,12 @@ private func scanApplicationRoots(_ roots: [URL]) -> [URL] {
         guard let stream = opendir(directory) else { return }
         var subdirectories: [String] = []
         while let entry = readdir(stream) {
-            let name = withUnsafeBytes(of: entry.pointee.d_name) {
-                String(decoding: $0.prefix(Int(entry.pointee.d_namlen)), as: UTF8.self)
+            // Pointer into readdir's buffer, never a copy of d_name: the tuple
+            // is 1024 bytes but only d_namlen bytes are valid in that buffer.
+            let name = withUnsafePointer(to: &entry.pointee.d_name) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) {
+                    String(cString: $0)
+                }
             }
             guard !name.hasPrefix(".") else { continue }
             let path = directory + "/" + name

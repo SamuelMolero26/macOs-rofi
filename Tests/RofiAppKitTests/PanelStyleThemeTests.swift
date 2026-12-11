@@ -37,7 +37,7 @@ import Testing
             window { background-color: #00ff0080; }
             mainbox { border-color: #102030; }
             """)
-        #expect(rgba(style.backgroundColor) == [0, 1, 0, 128.0 / 255])
+        #expect(rgba(style.backgroundColor) == [0, 1, 0, 128.0 / 255] as [Double])
         #expect(rgba(style.textColor) == [0, 0, 1, 1])
         let border: [Double] = [16.0 / 255, 32.0 / 255, 48.0 / 255, 1]
         #expect(rgba(style.borderColor) == border)

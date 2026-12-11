@@ -18,12 +18,12 @@ import Testing
 
         let result = try RasiResolver().resolve(source)
 
-        #expect(result.color(selector: .global, property: .backgroundColor) == .init(red: 1, green: 0, blue: 0))
+        #expect(result.color(selector: .global, property: .backgroundColor) == RasiColor(red: 1, green: 0, blue: 0))
         let text = RasiColor(red: 1.0 / 15, green: 2.0 / 15, blue: 3.0 / 15, alpha: 4.0 / 15)
         #expect(result.color(selector: .global, property: .textColor) == text)
         #expect(
             result.color(selector: .window, property: .backgroundColor)
-                == .init(red: 10.0 / 255, green: 20.0 / 255, blue: 30.0 / 255, alpha: 0.5))
+                == RasiColor(red: 10.0 / 255, green: 20.0 / 255, blue: 30.0 / 255, alpha: 0.5))
         #expect(result.value(selector: .window, property: .width) == .dimension(.init(value: 40, unit: .em)))
         #expect(
             result.value(selector: .window, property: .padding)
@@ -38,7 +38,7 @@ import Testing
         #expect(result.value(selector: .configuration, property: .location) == .location(.northEast))
         #expect(
             result.color(selector: .element(states: ["selected", "normal"]), property: .textColor)
-                == .init(red: 1, green: 128.0 / 255, blue: 0))
+                == RasiColor(red: 1, green: 128.0 / 255, blue: 0))
         #expect(result.warnings.isEmpty)
     }
 
@@ -60,13 +60,13 @@ import Testing
 
         #expect(
             result.color(selector: .global, property: .backgroundColor)
-                == .init(red: 1.0 / 255, green: 2.0 / 255, blue: 3.0 / 255, alpha: 0.25))
+                == RasiColor(red: 1.0 / 255, green: 2.0 / 255, blue: 3.0 / 255, alpha: 0.25))
         #expect(
             result.color(selector: .global, property: .textColor)
-                == .init(red: 171.0 / 255, green: 205.0 / 255, blue: 239.0 / 255))
+                == RasiColor(red: 171.0 / 255, green: 205.0 / 255, blue: 239.0 / 255))
         #expect(
             result.color(selector: .element(states: ["normal"]), property: .textColor)
-                == .init(red: 171.0 / 255, green: 205.0 / 255, blue: 239.0 / 255))
+                == RasiColor(red: 171.0 / 255, green: 205.0 / 255, blue: 239.0 / 255))
         #expect(result.warnings.isEmpty)
     }
 
@@ -89,7 +89,7 @@ import Testing
 
         #expect(
             result.color(selector: .global, property: .backgroundColor)
-                == .init(red: 17.0 / 255, green: 34.0 / 255, blue: 51.0 / 255))
+                == RasiColor(red: 17.0 / 255, green: 34.0 / 255, blue: 51.0 / 255))
         #expect(result.value(selector: .window, property: .width) == nil)
         #expect(result.value(selector: .window, property: .padding) == nil)
         #expect(result.warnings.map(\.code).contains(.unsupportedProperty))
@@ -108,7 +108,7 @@ import Testing
 
         #expect(
             result.color(selector: .window, property: .backgroundColor)
-                == .init(red: 18.0 / 255, green: 52.0 / 255, blue: 86.0 / 255))
+                == RasiColor(red: 18.0 / 255, green: 52.0 / 255, blue: 86.0 / 255))
     }
 
     @Test func importsMergeAtDirectivePosition() throws {
@@ -127,7 +127,7 @@ import Testing
 
         let result = try RasiResolver(loader: { _ in imported }).resolve(root)
 
-        #expect(result.color(selector: .window, property: .backgroundColor) == .init(red: 0, green: 0, blue: 1))
+        #expect(result.color(selector: .window, property: .backgroundColor) == RasiColor(red: 0, green: 0, blue: 1))
         #expect(result.declarations.map(\.source) == [root.identity, imported.identity, root.identity])
     }
 
@@ -152,7 +152,7 @@ import Testing
         #expect(result.color(selector: .window, property: .textColor) == nil)
         #expect(
             result.color(selector: .window, property: .backgroundColor)
-                == .init(red: 1.0 / 255, green: 2.0 / 255, blue: 3.0 / 255))
+                == RasiColor(red: 1.0 / 255, green: 2.0 / 255, blue: 3.0 / 255))
     }
 
     @Test func importedTypedFailuresPreserveTheirDiagnostic() throws {
@@ -213,6 +213,27 @@ import Testing
         }
     }
 
+    // Fase 1 (Bombadil-style): generated rasi-ish text must resolve or fail
+    // with the typed RasiFailure — never crash, hang, or throw anything else.
+    // Fixed seed, so the corpus is identical on every run.
+    @Test func generatedTextOnlySucceedsOrFailsTyped() {
+        var rng = SeededRandom(seed: 0xB0BA)
+        let tokens = [
+            "window", "*", "{", "}", ":", ";", "width", "10px", "#123456", "\"x\"",
+            "/*", "*/", "@import", "\n", " ", "é", ")", "[", "]", "red", "@missing",
+        ]
+        for _ in 0..<300 {
+            let text = (0..<rng.int(in: 0...40)).map { _ in rng.choice(tokens) }.joined(separator: " ")
+            do {
+                _ = try RasiResolver().resolve(RasiSource(identity: "generated.rasi", text: text))
+            } catch is RasiFailure {
+                // Expected path for malformed generated input.
+            } catch {
+                Issue.record("generated text threw a non-RasiFailure: \(error)\ninput: \(text)")
+            }
+        }
+    }
+
     @Test func invalidUTF8HasTypedDiagnostic() {
         do {
             _ = try RasiSource(identity: "invalid.rasi", bytes: [0xFF])
@@ -249,7 +270,7 @@ import Testing
         let gruvbox = try resolver.resolve(try #require(fixtures["gruvbox-dark"] as RasiSource?))
         #expect(
             gruvbox.color(selector: .window, property: .backgroundColor)
-                == .init(red: 40.0 / 255, green: 40.0 / 255, blue: 40.0 / 255))
+                == RasiColor(red: 40.0 / 255, green: 40.0 / 255, blue: 40.0 / 255))
         #expect(
             gruvbox.value(selector: .window, property: .border)
                 == .border(.init(widths: .all(.pixels(2)), style: .solid)))
