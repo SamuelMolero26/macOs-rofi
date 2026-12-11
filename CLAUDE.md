@@ -27,6 +27,7 @@ Three targets, with a strict dependency direction `rofi` → `RofiAppKit` → `R
 - **RofiCore** — all logic, no AppKit: argument parsing, matching/scoring, dmenu pipeline, modes, Rasi config/theme parsing. Everything testable lives here.
 - **RofiAppKit** — panels (`DmenuPanel`, `ModePanel`), `PanelStyle`, the native app catalog. It only renders what Core resolves.
 - **rofi** (`main.swift`) — thin glue: raw argv bytes → `Arguments` → pick dmenu vs `-show` → run panel → exit code. Argv is read as raw bytes (not `String`) to preserve rofi's byte-level behavior.
+  `Resident.swift` is the `rofi -resident` server and the `-show` client that forwards to it (ADR 0003); the server runs each request as its client (stdio fds, cwd, environment), so modes need no resident awareness. CLI tests set `ROFI_RESIDENT_SOCKET` so `-show` stays in-process.
 
 Key seams in Core:
 

@@ -1,7 +1,9 @@
 import os
 import pty
+import socket
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -10,11 +12,25 @@ ROOT = Path(__file__).resolve().parents[2]
 ROFI = ROOT / ".build" / "debug" / "rofi"
 
 
+def resident_identity():
+    return f"{os.path.realpath(ROFI)}@{os.stat(ROFI).st_mtime_ns}".encode()
+
+
+def resident_request(argv, cwd, environment, identity):
+    """ADR 0003 wire format: a 4-byte big-endian length, then NUL-terminated
+    identity, cwd, argc, argv and environment entries."""
+    fields = [identity, cwd, str(len(argv)).encode(), *argv, *environment]
+    payload = b"".join(field + b"\0" for field in fields)
+    return len(payload).to_bytes(4, "big"), payload
+
+
 class CLIContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not ROFI.is_file():
             raise RuntimeError(f"build the rofi executable before running {Path(__file__).name}")
+        # Keep -show in-process unless a test starts its own server.
+        os.environ["ROFI_RESIDENT_SOCKET"] = "/nonexistent/rofi.sock"
 
     def run_rofi(self, argv0, *arguments, input=b""):
         return subprocess.run(
@@ -42,6 +58,7 @@ class CLIContractTests(unittest.TestCase):
             b"  -modes <list>      Set enabled modes.\n"
             b"  -dmenu             Read menu entries from standard input.\n"
             b"  -dump-config       Print resolved configuration and exit.\n"
+            b"  -resident          Serve -show for later rofi calls until killed.\n"
             b"\n"
             b"Configuration options:\n"
             b"  -config <path>     Load configuration from a file.\n"
@@ -443,6 +460,90 @@ class CLIContractTests(unittest.TestCase):
             b"rofi: warning: <theme-str:1>:1:10: font 'No Such Family Anywhere 12' "
             b"is not available; the built-in font is kept\n",
         )
+
+    # ADR 0003: -show sends argv bytes, cwd, environment and its stdio to a
+    # resident server and exits with the status the server replies.
+    def test_show_forwards_to_a_resident_server(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "s")
+            server = socket.socket(socket.AF_UNIX)
+            self.addCleanup(server.close)
+            server.bind(path)
+            server.listen()
+            environment = {**os.environ, "ROFI_RESIDENT_SOCKET": path, "PROBE": "x"}
+            client = subprocess.Popen(
+                [b"rofi", b"-show", b"\xff"], executable=ROFI, cwd=directory, env=environment,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            server.settimeout(10)
+            connection, _ = server.accept()
+            header, fds, _, _ = socket.recv_fds(connection, 4, 3)
+            payload = b""
+            while len(payload) < int.from_bytes(header, "big"):
+                payload += connection.recv(65536)
+            fields = payload.split(b"\0")[:-1]
+            argc = int(fields[2])
+            os.write(fds[1], b"via server\n")
+            for fd in fds:
+                os.close(fd)
+            connection.send(bytes([7]))
+            connection.close()
+            stdout, _ = client.communicate(timeout=10)
+
+            self.assertEqual(fields[0], resident_identity())
+            self.assertEqual(fields[1], os.path.realpath(directory).encode())
+            self.assertEqual(fields[3 : 3 + argc], [b"rofi", b"-show", b"\xff"])
+            self.assertIn(b"PROBE=x", fields[3 + argc :])
+            self.assertEqual((client.returncode, stdout), (7, b"via server\n"))
+
+    # ADR 0003: the server runs -show as its client: the client's cwd and
+    # environment pick the configuration, and diagnostics reach its stderr. A
+    # request from another build is refused without a reply.
+    def test_resident_server_runs_show_as_its_client(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "s")
+            config = b'* { font: "No Such Family Anywhere 12"; }\n'
+            Path(directory, "c.rasi").write_bytes(config)
+            Path(directory, "xdg", "rofi").mkdir(parents=True)
+            Path(directory, "xdg", "rofi", "config.rasi").write_bytes(config)
+            server = subprocess.Popen(
+                [ROFI, "-resident"], env={**os.environ, "ROFI_RESIDENT_SOCKET": path},
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            self.addCleanup(server.wait)
+            self.addCleanup(server.kill)
+            deadline = time.monotonic() + 10
+            while not os.path.exists(path) and time.monotonic() < deadline:
+                time.sleep(0.05)
+
+            def ask(argv, environment, identity=resident_identity()):
+                read_err, write_err = os.pipe()
+                with open(os.devnull, "rb") as null, socket.socket(socket.AF_UNIX) as connection:
+                    connection.connect(path)
+                    header, payload = resident_request(argv, directory.encode(), environment, identity)
+                    socket.send_fds(connection, [header], [null.fileno(), null.fileno(), write_err])
+                    connection.sendall(payload)
+                    os.close(write_err)
+                    connection.settimeout(10)
+                    reply = connection.recv(1)
+                with os.fdopen(read_err, "rb") as stderr:
+                    return reply, stderr.read()
+
+            show = [b"rofi", b"-show", b"nope"]
+            home = f"HOME={os.environ['HOME']}".encode()
+            cases = {
+                "cwd": (show + [b"-config", b"./c.rasi"], [home]),
+                "environment": (show, [home, f"XDG_CONFIG_HOME={directory}/xdg".encode()]),
+            }
+            for name, (argv, environment) in cases.items():
+                with self.subTest(name):
+                    reply, stderr = ask(argv, environment)
+                    self.assertEqual(reply, bytes([65]))
+                    self.assertIn(b"No Such Family Anywhere", stderr)
+                    self.assertIn(b"Mode nope is not found.", stderr)
+
+            self.assertEqual(ask(show, [home], identity=b"other@0"), (b"", b""))
+            self.assertIsNone(server.poll())
 
 
 if __name__ == "__main__":

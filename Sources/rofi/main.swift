@@ -58,24 +58,47 @@ func reportFailedModes(_ modes: [any Mode]) -> Bool {
     return !errors.isEmpty
 }
 
+func reportWarnings(_ warnings: [RasiDiagnostic]) {
+    for warning in warnings {
+        report("warning: \(warning.source):\(warning.line):\(warning.column): \(warning.message)\n")
+    }
+}
+
+/// `-show` from configuration to exit status, for this process or for a
+/// resident server's client (ADR 0003).
+@MainActor func showCommand(_ args: Arguments) -> Int32 {
+    let configuration: RasiConfiguration
+    do {
+        configuration = try RasiConfigurationLoader().load(arguments: args)
+    } catch {
+        report("\(error)\n")
+        return EXIT_FAILURE
+    }
+    reportWarnings(configuration.warnings)
+    let (style, styleWarnings) = PanelStyle.theme(configuration.resolution)
+    reportWarnings(styleWarnings)
+    return runShow(args, style: style, configuration: configuration.resolution)
+}
+
 /// Everything outside dmenu: startup errors, then `-show`
 /// (source/rofi.c:1243-1250, 869-958). Only dmenu sets a return code, so
 /// accepting and cancelling both exit 0 (source/rofi.c:151).
 /// ponytail: `-e`, `-help` and the other actions are not implemented and
 /// leave rofi unsure what to show.
-@MainActor func runShow(_ args: Arguments, style: PanelStyle, configuration: RasiResolution) -> Never {
+@MainActor func runShow(_ args: Arguments, style: PanelStyle, configuration: RasiResolution) -> Int32 {
     let options: ShowOptions
     do {
         options = try ShowOptions(arguments: args, configuration: configuration)
     } catch {
-        fail("\(error)", status: (error as? InvalidModeConfiguration)?.exitStatus ?? EXIT_FAILURE)
+        report("\(error)\n")
+        return (error as? InvalidModeConfiguration)?.exitStatus ?? EXIT_FAILURE
     }
     if isatty(STDOUT_FILENO) == 1 {
         for warning in options.warnings { FileHandle.standardError.write(Data(warning.utf8)) }
     }
     guard let start = options.startIndex else {
         report(options.unsureWhatToShow)
-        exit(EXIT_SUCCESS)
+        return EXIT_SUCCESS
     }
     // Discovery for the listed modes runs in the background while AppKit
     // connects. ProcessInfo is not thread-safe, so the environment is read here.
@@ -96,7 +119,7 @@ func reportFailedModes(_ modes: [any Mode]) -> Bool {
         listGenerator: { generateWithProcess($0) }, sshFiles: .disk, windowSystem: NativeWindowSystem().system)
     // run_mode_index: a script that cannot start shows an error dialog in
     // place of the view (source/rofi.c:201-216, source/modes/script.c:242-246).
-    if reportFailedModes(modes) { exit(EXIT_SUCCESS) }
+    if reportFailedModes(modes) { return EXIT_SUCCESS }
     let switcher = ModeSwitcher(
         modes: modes, displayNames: options.displayNames, start: start, match: options.match,
         sort: options.sort, sortingMethod: options.sortingMethod, cycle: options.cycle)
@@ -106,7 +129,7 @@ func reportFailedModes(_ modes: [any Mode]) -> Bool {
     // A later run that cannot start ends its mode with no rows; its dialog
     // would show after the view closes.
     _ = reportFailedModes(modes)
-    exit(EXIT_SUCCESS)
+    return EXIT_SUCCESS
 }
 
 let args = Arguments(rawArgv: rawCommandLineArguments())
@@ -127,6 +150,7 @@ if ["-help", "-h", "--help"].contains(where: args.has) {
           -modes <list>      Set enabled modes.
           -dmenu             Read menu entries from standard input.
           -dump-config       Print resolved configuration and exit.
+          -resident          Serve -show for later rofi calls until killed.
 
         Configuration options:
           -config <path>     Load configuration from a file.
@@ -149,16 +173,21 @@ if let message = args.string("-e") {
     exit(EXIT_SUCCESS)
 }
 
+if args.has("-resident") {
+    runResident()
+}
+
+// source/rofi.c:1043-1057.
+let invokedAsDmenu = args.argv.first?.split(separator: "/").last == "dmenu"
+if !args.has("-dmenu"), !invokedAsDmenu, !args.has("-dump-config") {
+    exit(forwardToResident(rawCommandLineArguments()) ?? showCommand(args))
+}
+
 let configuration: RasiConfiguration
 do {
     configuration = try RasiConfigurationLoader().load(arguments: args)
 } catch {
     fail("\(error)")
-}
-func reportWarnings(_ warnings: [RasiDiagnostic]) {
-    for warning in warnings {
-        report("warning: \(warning.source):\(warning.line):\(warning.column): \(warning.message)\n")
-    }
 }
 
 reportWarnings(configuration.warnings)
@@ -170,12 +199,6 @@ reportWarnings(styleWarnings)
 if args.has("-dump-config") {
     FileHandle.standardOutput.write(Data(configuration.canonicalRasi.utf8))
     exit(EXIT_SUCCESS)
-}
-
-// source/rofi.c:1043-1057.
-let invokedAsDmenu = args.argv.first?.split(separator: "/").last == "dmenu"
-guard args.has("-dmenu") || invokedAsDmenu else {
-    runShow(args, style: style, configuration: configuration.resolution)
 }
 
 let pipeline: DmenuPipeline
