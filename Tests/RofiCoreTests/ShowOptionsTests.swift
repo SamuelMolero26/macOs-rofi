@@ -252,21 +252,21 @@ private final class ConfigFixture {
         // xrmoptions.c:260-272, 520-521: the window settings.
         let window = try parse([
             "-window-format", "{t}", "-window-match-fields", "title", "-window-command", "yabai {window}",
-            "-terminal", "kitty",
+            "-terminal", "kitty", "-window-thumbnail",
         ]).modes.first
         #expect(
             window
                 == .window(
                     format: "{t}", matchFields: "title", command: "yabai {window}", terminal: "kitty",
                     runCommand: "{cmd}", runShellCommand: "{terminal} -e {cmd}", hideActiveWindow: false,
-                    closeOnDelete: true))
+                    closeOnDelete: true, thumbnail: true))
         // window.c:704-708, 833-838: the `configuration { window { ... } }`
         // booleans.
         let section = try RasiResolver().resolve(
             RasiSource(
                 identity: "t", text: "configuration { window { hide-active-window: true; close-on-delete: false; } }"))
         guard
-            case .window(_, _, _, _, _, _, let hide, let closeOnDelete) = try ShowOptions(
+            case .window(_, _, _, _, _, _, let hide, let closeOnDelete, _) = try ShowOptions(
                 arguments: Arguments(["rofi"]), configuration: section
             ).modes.first
         else {

@@ -31,6 +31,8 @@ enum PanelUpdate {
     func iconPath(for match: DmenuMatch) -> String?
     /// The image file the row shows as itself; it beats `iconPath`.
     func iconImagePath(for match: DmenuMatch) -> String?
+    /// The window whose capture the row shows; it beats both icons.
+    func thumbnailWindow(for match: DmenuMatch) -> UInt32?
 
     func updateQuery(_ query: String) -> PanelUpdate
     /// Rows streamed in after the panel opened; only dmenu streams.
@@ -121,6 +123,7 @@ extension PanelModel {
     func state(of match: DmenuMatch) -> DmenuRowState { session.state(of: match) }
     func iconPath(for match: DmenuMatch) -> String? { nil }
     func iconImagePath(for match: DmenuMatch) -> String? { match.row.iconImagePath }
+    func thumbnailWindow(for match: DmenuMatch) -> UInt32? { nil }
 
     func updateQuery(_ query: String) -> PanelUpdate {
         complete(session.updateQuery(query)) ?? .reload

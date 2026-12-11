@@ -63,8 +63,7 @@ public struct WindowSystem {
 /// (role) are always empty: Spaces have no public API, and every listed
 /// window's AX subrole is the same.
 ///
-/// ponytail: no urgent rows (no AX attribute signals attention) and no
-/// thumbnails (ScreenCaptureKit needs macOS 14 and Screen Recording).
+/// ponytail: no urgent rows (no AX attribute signals attention).
 public final class WindowMode: Mode {
     public let name = "window"
     /// Read on first use: mode_init runs only when a mode is shown
@@ -92,6 +91,7 @@ public final class WindowMode: Mode {
     private let windowCommand: String
     private let hideActiveWindow: Bool
     private let closeOnDelete: Bool
+    private let thumbnail: Bool
     private let terminal: String?
     private let runCommand: String
     private let runShellCommand: String
@@ -105,11 +105,12 @@ public final class WindowMode: Mode {
     /// without `{w}`, which is always empty here. `windowCommand` keeps
     /// upstream's default (config/config.c:76). `hideActiveWindow` and
     /// `closeOnDelete` are the theme booleans (window.c:704-708, 833-838).
+    /// `thumbnail` is `-window-thumbnail` (window.c:1092-1095).
     public init(
         windows: @escaping () throws -> [WindowRecord], raise: @escaping (WindowRecord) -> Void,
         close: @escaping (WindowRecord) -> Void, format: String = "{c}   {t}", matchFields: String = "all",
         windowCommand: String = "wmctrl -i -R {window}", hideActiveWindow: Bool = false,
-        closeOnDelete: Bool = true, terminal: String?, runCommand: String = "{cmd}",
+        closeOnDelete: Bool = true, thumbnail: Bool = false, terminal: String?, runCommand: String = "{cmd}",
         runShellCommand: String = "{terminal} -e {cmd}", launcher: @escaping CommandLauncher,
         writeScript: @escaping ScriptWriter
     ) {
@@ -121,6 +122,7 @@ public final class WindowMode: Mode {
         self.windowCommand = windowCommand
         self.hideActiveWindow = hideActiveWindow
         self.closeOnDelete = closeOnDelete
+        self.thumbnail = thumbnail
         self.terminal = terminal
         self.runCommand = runCommand
         self.runShellCommand = runShellCommand
@@ -134,6 +136,10 @@ public final class WindowMode: Mode {
 
     public func iconPath(at row: Int) -> String? {
         listed.indices.contains(row) ? listed[row].bundlePath : nil
+    }
+
+    public func thumbnailWindow(at row: Int) -> UInt32? {
+        thumbnail && listed.indices.contains(row) ? UInt32(listed[row].id) : nil
     }
 
     /// `window_match` (window.c:427-470) on the enabled raw fields.

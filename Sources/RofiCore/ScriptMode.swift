@@ -238,11 +238,11 @@ public func makeModes(
         case .script(let name, let path): ScriptMode(name: name, command: path, modeNames: specs.map(\.name))
         case .window(
             let format, let matchFields, let command, let terminal, let runCommand, let runShellCommand,
-            let hideActiveWindow, let closeOnDelete):
+            let hideActiveWindow, let closeOnDelete, let thumbnail):
             WindowMode(
                 windows: windowSystem.windows, raise: windowSystem.raise, close: windowSystem.close, format: format,
                 matchFields: matchFields, windowCommand: command, hideActiveWindow: hideActiveWindow,
-                closeOnDelete: closeOnDelete, terminal: terminal, runCommand: runCommand,
+                closeOnDelete: closeOnDelete, thumbnail: thumbnail, terminal: terminal, runCommand: runCommand,
                 runShellCommand: runShellCommand, launcher: commandLauncher, writeScript: scriptWriter)
         case .run(let historyPath, let terminal, let runCommand, let runShellCommand, let listCommand):
             RunMode(

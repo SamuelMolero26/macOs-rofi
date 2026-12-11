@@ -87,6 +87,10 @@ public final class CombiMode: Mode {
         owner(of: row).flatMap { modes[$0.mode].iconImagePath(at: $0.row) }
     }
 
+    public func thumbnailWindow(at row: Int) -> UInt32? {
+        owner(of: row).flatMap { modes[$0.mode].thumbnailWindow(at: $0.row) }
+    }
+
     /// combi_mode_result (combi.c:153-190).
     public func result(_ action: MenuAction, alt: Bool, input: inout String?, selectedRow: Int?) -> ModeResult {
         route(&input, selectedRow, customInput: action == .customInput) {
