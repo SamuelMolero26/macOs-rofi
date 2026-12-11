@@ -101,6 +101,7 @@ public struct RasiSelector: Hashable, Sendable {
     public static let window = RasiSelector(name: "window")
     public static let mainbox = RasiSelector(name: "mainbox")
     public static let listview = RasiSelector(name: "listview")
+    public static let elementIcon = RasiSelector(name: "element-icon")
 
     /// A `name { ... }` section inside `configuration`, a mode's settings
     /// (lexer/theme-parser.y:485-497): the configuration selector with the
@@ -124,6 +125,7 @@ public enum RasiProperty: String, CaseIterable, Sendable {
     case font
     case width
     case lines
+    case size
     case location
     case padding
     case border

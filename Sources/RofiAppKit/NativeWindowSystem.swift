@@ -1,6 +1,8 @@
 import AppKit
 import ApplicationServices
 import RofiCore
+// SCWindow is an immutable snapshot the SDK does not mark Sendable.
+@preconcurrency import ScreenCaptureKit
 
 /// The window list and actions for `WindowMode`, through Accessibility.
 ///
@@ -109,4 +111,58 @@ private func windowID(_ window: AXUIElement) -> CGWindowID? {
     var id: CGWindowID = 0
     guard let getWindow, getWindow(window, &id) == .success else { return nil }
     return id
+}
+
+/// `-window-thumbnail` captures (source/modes/window.c:1092-1095), one try
+/// per window per panel. ScreenCaptureKit needs macOS 14 and Screen
+/// Recording; the first use asks for access. Without either, or for a window
+/// off screen (minimized, hidden), the row keeps its icon, as upstream does
+/// when a screenshot fails.
+@MainActor final class WindowThumbnails {
+    private var images: [CGWindowID: NSImage] = [:]
+    private var tried: Set<CGWindowID> = []
+    private var windows: Task<[CGWindowID: SCWindow], Never>?
+
+    /// The capture fitting a `side`-point square, or nil until `arrived`.
+    func image(
+        of id: CGWindowID, side: CGFloat, scale: CGFloat, arrived: @escaping @MainActor () -> Void
+    ) -> NSImage? {
+        if let image = images[id] { return image }
+        guard #available(macOS 14, *), tried.insert(id).inserted else { return nil }
+        let windows = self.windows ?? Task { await shareableWindows() }
+        self.windows = windows
+        Task {
+            guard let window = await windows.value[id],
+                let image = await capture(window, side: side, scale: scale)
+            else { return }
+            images[id] = image
+            arrived()
+        }
+        return nil
+    }
+}
+
+/// The on-screen windows by id, once Screen Recording is allowed.
+private func shareableWindows() async -> [CGWindowID: SCWindow] {
+    guard CGPreflightScreenCaptureAccess() else {
+        CGRequestScreenCaptureAccess()
+        return [:]
+    }
+    let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+    return Dictionary((content?.windows ?? []).map { ($0.windowID, $0) }) { first, _ in first }
+}
+
+@available(macOS 14, *)
+private func capture(_ window: SCWindow, side: CGFloat, scale: CGFloat) async -> sending NSImage? {
+    let fit = side / max(window.frame.width, window.frame.height, 1)
+    let size = NSSize(width: (window.frame.width * fit).rounded(.up), height: (window.frame.height * fit).rounded(.up))
+    let configuration = SCStreamConfiguration()
+    configuration.width = Int(size.width * scale)
+    configuration.height = Int(size.height * scale)
+    configuration.showsCursor = false
+    guard
+        let image = try? await SCScreenshotManager.captureImage(
+            contentFilter: SCContentFilter(desktopIndependentWindow: window), configuration: configuration)
+    else { return nil }
+    return NSImage(cgImage: image, size: size)
 }

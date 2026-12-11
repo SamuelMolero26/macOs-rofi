@@ -18,7 +18,7 @@ import Testing
 
     private func make(
         format: String = "{c}   {t}", matchFields: String = "all", hideActiveWindow: Bool = false,
-        closeOnDelete: Bool = true
+        closeOnDelete: Bool = true, thumbnail: Bool = false
     ) -> WindowMode {
         WindowMode(
             windows: { [unowned self] in
@@ -29,7 +29,7 @@ import Testing
             raise: { [unowned self] in raised.append($0.handle) },
             close: { [unowned self] in closed.append($0.handle) },
             format: format, matchFields: matchFields, hideActiveWindow: hideActiveWindow,
-            closeOnDelete: closeOnDelete, terminal: "ghostty",
+            closeOnDelete: closeOnDelete, thumbnail: thumbnail, terminal: "ghostty",
             launcher: { [unowned self] argv in
                 launched.append(argv)
                 return launchResult
@@ -56,6 +56,12 @@ import Testing
         #expect(mode.markupRows)
         #expect(mode.rows.map(\.active) == [false, true])
         #expect(mode.iconPath(at: 0) == "/Applications/Code.app")
+        // -window-thumbnail (window.c:1092-1095): the window's capture beats
+        // its icon; a window without an id keeps the icon.
+        #expect(mode.thumbnailWindow(at: 0) == nil)
+        let thumbnails = make(thumbnail: true)
+        #expect(thumbnails.rows.count == 2)
+        #expect([0, 1].map(thumbnails.thumbnailWindow(at:)) == [42, nil])
     }
 
     // window_match (window.c:427-470) on the raw fields named by

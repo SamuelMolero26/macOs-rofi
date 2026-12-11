@@ -255,10 +255,10 @@ private struct Evaluator {
                 return nil
             }
             return .font(string)
-        case .width:
+        case .width, .size:
             guard let dimension = parseDimension(value, point: point), dimension.value >= 0 else {
                 if dimensionWithoutWarning(value)?.value ?? 0 < 0 {
-                    warn(.invalidValue, "width cannot be negative", at: point)
+                    warn(.invalidValue, "\(property.rawValue) cannot be negative", at: point)
                 }
                 return nil
             }
@@ -575,7 +575,7 @@ private struct Evaluator {
         switch selector.name {
         case "configuration":
             return selector.states.isEmpty || selector == .configurationSection("window")
-        case "*", "window", "mainbox", "listview":
+        case "*", "window", "mainbox", "listview", "element-icon":
             return selector.states.isEmpty
         case "entry", "prompt", "message", "button", "mode-switcher":
             return selector.states.allSatisfy { $0 == "selected" }
@@ -597,15 +597,17 @@ private struct Evaluator {
         if windowSettings.contains(property) { return false }
         switch selector.name {
         case "*":
-            return ![.lines, .location].contains(property)
+            return ![.lines, .location, .size].contains(property)
         case "configuration":
             return [.lines, .location].contains(property)
         case "window":
-            return property != .lines
+            return ![.lines, .size].contains(property)
         case "mainbox":
             return [.borderColor, .padding, .border].contains(property)
         case "listview":
             return property == .lines
+        case "element-icon":
+            return property == .size
         case "element":
             return [.backgroundColor, .textColor].contains(property)
         case "entry", "prompt", "message", "button", "mode-switcher":

@@ -26,6 +26,8 @@ public struct PanelStyle {
     var borderColor: NSColor?
     var font: NSFont?
     var width: RasiDimension?
+    /// `element-icon { size }`: the icon square's side.
+    var iconSize: RasiDimension?
     var padding: RasiInsets?
     var border: RasiInsets?
     var rowBackgrounds: [PanelRowSlot: NSColor] = [:]
@@ -99,6 +101,8 @@ struct PanelMetrics {
     let width: CGFloat
     let padding: NSEdgeInsets
     let border: NSEdgeInsets
+    /// The icon square's side, nil for one row tall.
+    let iconSize: CGFloat?
 
     init(style: PanelStyle, visibleSize: NSSize) {
         let font = style.font ?? .systemFont(ofSize: NSFont.systemFontSize)
@@ -111,6 +115,7 @@ struct PanelMetrics {
             style.padding.map { Self.edges($0, in: visibleSize, font: font) }
             ?? NSEdgeInsets(top: padding, left: padding, bottom: padding, right: padding)
         border = style.border.map { Self.edges($0, in: visibleSize, font: font) } ?? NSEdgeInsets()
+        iconSize = style.iconSize.map { Self.points($0, percentOf: visibleSize.width, font: font) }
     }
 
     /// Content sits inside the border, then the padding.
@@ -160,6 +165,7 @@ private struct ThemeMapping {
         style.borderColor = color(.borderColor, [.window, .mainbox, .global])
         style.font = font()
         if case .dimension(let width) = first(.width, [.window, .global])?.value { style.width = width }
+        if case .dimension(let size) = first(.size, [.elementIcon])?.value { style.iconSize = size }
         if case .insets(let padding) = first(.padding, [.window, .mainbox, .global])?.value {
             style.padding = padding
         }

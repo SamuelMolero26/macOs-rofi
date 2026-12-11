@@ -191,6 +191,7 @@ import os
     /// Finder icons by path, fetched as rows are first shown.
     /// ponytail: never evicted; one image per path shown in this run.
     private var icons: [String: NSImage] = [:]
+    private let thumbnails = WindowThumbnails()
 
     init(
         model: any PanelModel, style: PanelStyle, keymap: Keymap, placement: PanelPlacement,
@@ -402,6 +403,8 @@ import os
         tableView.style = .fullWidth
         // A themed font sets the row height; a themed background shows through.
         if let font = style.font { tableView.rowHeight = max(tableView.rowHeight, lineHeight(of: font) + 2) }
+        // The icon square is as tall as the row, so a larger icon grows it.
+        if style.showIcons, let side = metrics.iconSize { tableView.rowHeight = max(tableView.rowHeight, side) }
         if style.backgroundColor != nil { tableView.backgroundColor = .clear }
         tableView.allowsMultipleSelection = false
         // Like upstream, a visible row stays selected, so Return is predictable.
@@ -711,7 +714,9 @@ extension PanelController: NSTableViewDataSource, NSTableViewDelegate {
         let native: NSColor = kind == .active ? .systemBlue : kind == .urgent ? .systemRed : .labelColor
         cell.stateColor = style.rowTextColor(kind: kind, variant: rowVariant(row)) ?? native
         cell.selectedColor = style.rowTextColor(kind: kind, variant: .selected) ?? .alternateSelectedControlTextColor
-        if let path = model.iconImagePath(for: match) {
+        if let window = model.thumbnailWindow(for: match), let image = thumbnail(of: window) {
+            cell.imageView?.image = image
+        } else if let path = model.iconImagePath(for: match) {
             cell.imageView?.image = icon(forFile: path, asImage: true)
         } else {
             cell.imageView?.image = model.iconPath(for: match).map { icon(forFile: $0, asImage: false) }
@@ -751,6 +756,17 @@ extension PanelController: NSTableViewDataSource, NSTableViewDelegate {
         let icon = rowIcon(forFile: path, asImage: asImage)
         icons[key] = icon
         return icon
+    }
+
+    /// The window's capture, as tall as the icon square; until it arrives
+    /// the row shows its icon, then the visible rows redraw.
+    private func thumbnail(of window: UInt32) -> NSImage? {
+        guard style.showIcons else { return nil }
+        return thumbnails.image(of: window, side: tableView.rowHeight, scale: panel.backingScaleFactor) {
+            [weak self] in
+            guard let self, let visible = Range(tableView.rows(in: tableView.visibleRect)) else { return }
+            tableView.reloadData(forRowIndexes: IndexSet(integersIn: visible), columnIndexes: [0])
+        }
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {

@@ -55,6 +55,7 @@ import RofiCore
 
     func iconPath(for match: DmenuMatch) -> String? { switcher.current.iconPath(at: match.sourceIndex) }
     func iconImagePath(for match: DmenuMatch) -> String? { switcher.current.iconImagePath(at: match.sourceIndex) }
+    func thumbnailWindow(for match: DmenuMatch) -> UInt32? { switcher.current.thumbnailWindow(at: match.sourceIndex) }
 
     func updateQuery(_ query: String) -> PanelUpdate {
         switcher.updateQuery(query)

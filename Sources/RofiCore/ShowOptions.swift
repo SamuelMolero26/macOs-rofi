@@ -6,10 +6,11 @@ public enum ModeSpec: Equatable, Sendable {
     /// `-window-match-fields` and `-window-command` (config/config.c:76, 147,
     /// 155), plus the `-terminal`, `-run-command` and `-run-shell-command`
     /// its typed commands use (window.c:838-857), and the
-    /// `configuration { window { ... } }` booleans (window.c:704-708, 833-838).
+    /// `configuration { window { ... } }` booleans (window.c:704-708, 833-838),
+    /// and `-window-thumbnail` (config/config.c:168).
     case window(
         format: String, matchFields: String, command: String, terminal: String?, runCommand: String,
-        runShellCommand: String, hideActiveWindow: Bool, closeOnDelete: Bool)
+        runShellCommand: String, hideActiveWindow: Bool, closeOnDelete: Bool, thumbnail: Bool)
     /// `run` (source/modes/run.c:599) with its history file, nil when
     /// `-disable-history` is set, and the `-terminal`, `-run-command` and
     /// `-run-shell-command` settings (config/config.c:65-74); a nil terminal
@@ -160,7 +161,8 @@ public struct ShowOptions: Sendable {
                 runCommand: args.string("-run-command") ?? "{cmd}",
                 runShellCommand: args.string("-run-shell-command") ?? "{terminal} -e {cmd}",
                 hideActiveWindow: windowSetting(.hideActiveWindow, default: false),
-                closeOnDelete: windowSetting(.closeOnDelete, default: true)),
+                closeOnDelete: windowSetting(.closeOnDelete, default: true),
+                thumbnail: args.bool("window-thumbnail", default: false)),
             .run(
                 historyPath: disableHistory ? nil : cacheDirectory(args) + "/rofi-4.runcache",
                 terminal: args.string("-terminal"),
