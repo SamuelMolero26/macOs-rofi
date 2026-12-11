@@ -38,6 +38,14 @@ import os
     residentPanels = true
 }
 
+/// The resident server's open panel, if any.
+@MainActor private weak var residentController: PanelController?
+
+/// Cancels the resident server's open panel, as Esc does.
+@MainActor public func cancelResidentPanel() {
+    residentController?.cancel()
+}
+
 /// Handles AppKit events between requests until `wakeResidentApplication`.
 @MainActor public func runResidentIdle() {
     NSApplication.shared.run()
@@ -71,6 +79,7 @@ import os
         controller.present()
         controller.startStreaming()
         controller.focus()
+        residentController = controller
         withExtendedLifetime(controller) { application.run() }
         return
     }
@@ -562,6 +571,10 @@ import os
         tableView.scrollRowToVisible(index)
     }
 
+    func cancel() {
+        perform { $0.cancel() }
+    }
+
     /// Runs one model action and redraws what it changed.
     private func perform(_ action: (any PanelModel) -> PanelUpdate) {
         guard !finished else { return }
@@ -803,7 +816,7 @@ extension PanelController: NSTableViewDataSource, NSTableViewDelegate {
 
 extension PanelController: NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        perform { $0.cancel() }
+        cancel()
         return false
     }
 }

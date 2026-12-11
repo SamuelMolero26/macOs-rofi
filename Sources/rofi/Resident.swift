@@ -1,3 +1,4 @@
+import CoreServices
 import Foundation
 import RofiAppKit
 import RofiCore
@@ -47,9 +48,12 @@ func forwardToResident(_ argv: [[UInt8]]) -> Int32? {
         identity: residentIdentity(), directory: directory ?? [], argv: argv, environment: environmentEntries()
     ).payload
     let length = withUnsafeBytes(of: UInt32(payload.count).bigEndian, Array.init)
-    guard sendDescriptors(connection, length, [STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO]),
-        writeAll(connection, payload), let reply = readExactly(connection, 1)
-    else { return nil }
+    // Writes fail only once the server hung up, and a busy server answers
+    // before reading the request, so its answer is read even then.
+    if sendDescriptors(connection, length, [STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO]) {
+        _ = writeAll(connection, payload)
+    }
+    guard let reply = readExactly(connection, 1) else { return nil }
     return Int32(reply[0])
 }
 
@@ -67,6 +71,7 @@ func forwardToResident(_ argv: [[UInt8]]) -> Int32? {
     let ownStdio = [STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO].map { dup($0) }
     let serving = OSAllocatedUnfairLock(initialState: false)
     startResidentApplication()
+    residentDiscovery = DiscoveryCache(watch: watchWithFSEvents)
     Thread.detachNewThread {
         while true {
             let connection = accept(listener, nil, nil)
@@ -77,15 +82,17 @@ func forwardToResident(_ argv: [[UInt8]]) -> Int32? {
                 close(connection)
                 continue
             }
-            // ponytail: a -show while a panel is open exits 1, the way a
-            // second upstream rofi gives up; it does not queue.
             let busy = serving.withLock { busy in
                 defer { busy = true }
                 return busy
             }
+            // A -show while a panel is open closes it, as Esc would, so the
+            // same hotkey toggles rofi; the request itself exits 1, the way a
+            // second upstream rofi gives up.
             guard !busy else {
                 _ = writeAll(connection, [1])
                 close(connection)
+                DispatchQueue.main.async { MainActor.assumeIsolated { cancelResidentPanel() } }
                 continue
             }
             DispatchQueue.main.async {
@@ -107,6 +114,46 @@ func forwardToResident(_ argv: [[UInt8]]) -> Int32? {
 }
 
 @MainActor private var pendingConnections: [Int32] = []
+
+/// Discovery kept between shows; nil outside a resident server.
+@MainActor var residentDiscovery: DiscoveryCache?
+
+/// FSEvents over `directories` and everything below them. `changed` runs on
+/// a private queue. A watch that cannot start reports a change at once, so
+/// nothing is kept unwatched.
+@Sendable func watchWithFSEvents(_ directories: [String], _ changed: @escaping @Sendable () -> Void)
+    -> @Sendable () -> Void
+{
+    final class Handler {
+        let changed: @Sendable () -> Void
+        init(_ changed: @escaping @Sendable () -> Void) { self.changed = changed }
+    }
+    var context = FSEventStreamContext(
+        version: 0, info: Unmanaged.passRetained(Handler(changed)).toOpaque(), retain: nil,
+        release: { Unmanaged<Handler>.fromOpaque($0!).release() }, copyDescription: nil)
+    let callback: FSEventStreamCallback = { _, info, _, _, _, _ in
+        Unmanaged<Handler>.fromOpaque(info!).takeUnretainedValue().changed()
+    }
+    guard
+        let stream = FSEventStreamCreate(
+            nil, callback, &context, directories as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.1,
+            FSEventStreamCreateFlags(kFSEventStreamCreateFlagNone))
+    else {
+        changed()
+        return {}
+    }
+    let queue = DispatchQueue(label: "rofi.discovery-watch")
+    FSEventStreamSetDispatchQueue(stream, queue)
+    FSEventStreamStart(stream)
+    nonisolated(unsafe) let started = stream
+    return {
+        queue.async {
+            FSEventStreamStop(started)
+            FSEventStreamInvalidate(started)
+            FSEventStreamRelease(started)
+        }
+    }
+}
 
 @MainActor private func serve(_ connection: Int32, identity: [UInt8], ownStdio: [Int32]) {
     guard let (header, stdio) = receiveDescriptors(connection, count: 3) else { return }
