@@ -3,6 +3,11 @@
 CLT_FRAMEWORKS := /Library/Developer/CommandLineTools/Library/Developer/Frameworks
 TEST_FLAGS := -Xswiftc -F$(CLT_FRAMEWORKS) -Xlinker -F$(CLT_FRAMEWORKS) \
 	-Xlinker -rpath -Xlinker $(CLT_FRAMEWORKS)
+# ponytail: Swift 6.4's build backend intermittently drops the TestingMacros
+# plugin flag under CLT; pass it explicitly. Drop once the backend is fixed.
+ifeq ($(shell xcode-select -p),/Library/Developer/CommandLineTools)
+TEST_FLAGS += -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing
+endif
 
 .PHONY: build lint test check
 
