@@ -28,6 +28,7 @@ import Testing
         #expect(edges(metrics.padding) == [12, 12, 12, 12])
         #expect(edges(metrics.border) == [0, 0, 0, 0])
         #expect(edges(metrics.contentInsets) == [12, 12, 12, 12])
+        #expect(metrics.iconSize == nil)
     }
 
     @Test func windowColorsOverrideGlobalColorsAsCalibratedSRGB() throws {
@@ -166,6 +167,21 @@ import Testing
 
         let (zero, _) = try theme("listview { lines: 0; }")
         #expect(zero.fixedRows == 0)
+    }
+
+    // source/widgets/icon.c:173: `element-icon { size }` is the icon's side;
+    // `em` follows the font. Only element-icon takes it.
+    @Test func elementIconSizeSetsTheIconSide() throws {
+        let (style, warnings) = try theme("element-icon { size: 4em; }")
+        #expect(warnings.isEmpty)
+        let metrics = PanelMetrics(style: style, visibleSize: visible)
+        #expect(metrics.iconSize == 4 * lineHeight(of: metrics.font))
+        let (pixels, _) = try theme("element-icon { size: 128px; }")
+        #expect(PanelMetrics(style: pixels, visibleSize: visible).iconSize == 128)
+        let elsewhere = try RasiResolver().resolve(
+            RasiSource(identity: "theme.rasi", text: "* { size: 9em; } element-icon { text-color: red; }"))
+        #expect(PanelStyle.theme(elsewhere).style.iconSize == nil)
+        #expect(elsewhere.warnings.map(\.code) == [.unsupportedProperty, .unsupportedProperty])
     }
 
     @Test func widgetColorsWithoutANativeSlotWarnAndKeepTheSharedDefault() throws {

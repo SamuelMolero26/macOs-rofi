@@ -72,6 +72,10 @@ public protocol Mode: AnyObject {
     /// An image file a source row shows as itself rather than as its Finder
     /// icon, as a script's `\0icon` row does; nil for none, the default.
     func iconImagePath(at row: Int) -> String?
+    /// The `CGWindowID` whose capture a source row shows in place of its
+    /// icon, as `-window-thumbnail` does (source/modes/window.c:1092-1095);
+    /// nil for none, the default. Without a capture the row keeps its icon.
+    func thumbnailWindow(at row: Int) -> UInt32?
     /// `_result`. `alt` is MENU_CUSTOM_ACTION (include/mode.h:72,78,90), set
     /// by kb-accept-alt and kb-accept-custom-alt (source/view.c:1280-1293,
     /// 1302-1309); only `run` reads it (source/modes/run.c:456). `input` is the
@@ -95,6 +99,7 @@ extension Mode {
     public var markupRows: Bool { false }
     public func iconPath(at row: Int) -> String? { nil }
     public func iconImagePath(at row: Int) -> String? { nil }
+    public func thumbnailWindow(at row: Int) -> UInt32? { nil }
 
     public func matches(_ row: Row, at index: Int, matcher: Matcher) -> Bool {
         matcher.matches(row.text)
