@@ -5,13 +5,17 @@ on:
   push:
     branches:
       - main
+  schedule:
+    - cron: "0 7 * * *"
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # Event in the key: a push to main must not cancel the nightly ASan run.
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -87,3 +91,44 @@ jobs:
 
       - name: Test
         run: make test
+
+  # Sanitizer and optimized-build checks run after merge, nightly, on demand,
+  # and before a release — never on the PR path.
+  sanitize:
+    name: CLI tests (AddressSanitizer)
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test with AddressSanitizer
+        run: make test-asan
+
+  release-build:
+    name: Release build smoke
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build release
+        run: make build-release
+
+      - name: Smoke release binary
+        run: |
+          test "$(.build/release/rofi -version)" = "Version: development"
+          printf 'b\n' | .build/release/rofi -dmenu -dump -no-config | grep -qx 'b'
